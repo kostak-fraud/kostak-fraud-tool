@@ -215,7 +215,7 @@ function renderPhysicalPosDetailInfo(t){
   const info=channelColumnKeys.PHYSICAL_POS.map(key=>[labelOverrides[key]||filterColumns[key].label,physicalPosDetailValue(t,key)]);
   $('#detail-info').innerHTML=info.map(([key,value])=>`<div><span>${key}</span><strong class="detail-value">${esc(value)}</strong></div>`).join('');
 }
-async function openDetail(id){state.detail=await request(`/transactions/${id}`);renderDetail();if(state.detail.transaction.channel==='WALLET')renderWalletDetailInfo(state.detail.transaction);else if(state.detail.transaction.channel==='POS')renderVirtualPosDetailInfo(state.detail.transaction);else if(state.detail.transaction.channel==='PHYSICAL_POS')renderPhysicalPosDetailInfo(state.detail.transaction);$('#detail-overlay').classList.remove('hidden');loadTransactions()}
+async function openDetail(id){state.detail=await request(`/transactions/${id}`);renderDetail();window.kostakDetection?.inspect(id);if(state.detail.transaction.channel==='WALLET')renderWalletDetailInfo(state.detail.transaction);else if(state.detail.transaction.channel==='POS')renderVirtualPosDetailInfo(state.detail.transaction);else if(state.detail.transaction.channel==='PHYSICAL_POS')renderPhysicalPosDetailInfo(state.detail.transaction);$('#detail-overlay').classList.remove('hidden');loadTransactions()}
 function renderDetail(){const d=state.detail,t=d.transaction;$('#detail-id').textContent=t.id.slice(0,8).toUpperCase();$('#detail-risk').innerHTML=`${t.riskScore}<small>/100</small>`;$('#detail-status').className=statusClass(t.reviewStatus);$('#detail-status').textContent=labels[t.reviewStatus];$('#detail-analyst').textContent=t.assignedAnalyst||'Unassigned';$('#lock-warning').classList.toggle('hidden',d.editable);const info=[['Transaction',t.id],['Channel',labels[t.channel]],['Occurred',fmtDate(t.occurredAt)],['Type',t.transactionType],['Customer',t.customerRef],['Card / sender',t.cardRef||t.senderRef||'—'],['Merchant / receiver',t.merchantRef||t.receiverRef||'—'],['3D Secure',t.threeDs?'Yes':'No'],['Amount',money(t.amount,t.currency)],['Payment',t.paymentBlocked?'BLOCKED':'PASSED']];$('#detail-info').innerHTML=info.map(([k,v])=>`<div><span>${k}</span><strong class="detail-value">${esc(v)}</strong></div>`).join('');$('#hit-count').textContent=d.ruleHits.length;$('#hit-list').innerHTML=d.ruleHits.length?d.ruleHits.map(h=>`<div><span class="rule-icon">⌁</span><div><strong>${esc(h.ruleName)}</strong><small>Matched ${fmtDate(h.matchedAt)}</small></div><b>+${h.scoreContribution}</b></div>`).join(''):'<div class="empty small">No rule matched this transaction.</div>';$('#comment-count').textContent=d.comments.length;$('#comments').innerHTML=d.comments.map(c=>`<div class="comment"><div class="avatar tiny">${c.author.slice(0,2).toUpperCase()}</div><div><strong>${esc(c.author)}<small>${fmtDate(c.createdAt)}</small></strong><p>${esc(c.content)}</p></div></div>`).join('');$('#timeline').innerHTML=d.auditTrail.map(a=>`<div><i></i><p><strong>${a.action.replaceAll('_',' ')}</strong><span>${esc(a.detail)}</span><small>${esc(a.actor)} · ${fmtDate(a.createdAt)}</small></p></div>`).join('');$$('.decision').forEach(b=>b.disabled=!d.editable);$('#comment').disabled=!d.editable}
 async function bulk(status){const ids=state.selected.size?[...state.selected]:state.pageData.content.map(t=>t.id);if(!ids.length)return;try{const r=await request('/transactions/bulk-decision',{method:'POST',body:JSON.stringify({ids,status})});toast(`${r.updated} işlem güncellendi`);loadTransactions()}catch(e){toast(e.message)}}
 function legacySwitchSection(section){state.section=section;$$('[id$="-section"]').forEach(s=>s.classList.add('hidden'));$(`#${section}-section`).classList.remove('hidden');$$('.nav-item').forEach(b=>b.classList.toggle('active',b.dataset.section===section));const title={transactions:'Transaction Monitoring',rules:'Detection Rules',settings:'Workspace Settings'}[section];$('#page-title').textContent=title;$('#breadcrumb').textContent=`FRAUD OPERATIONS / ${section.toUpperCase()}`;if(section==='rules')loadRules()}
@@ -780,17 +780,23 @@ async function openPersonal(accountNumber,{push=true}={}){
   try{
     const query=new URLSearchParams();if($('#personal-from')?.value)query.set('from',$('#personal-from').value);if($('#personal-to')?.value)query.set('to',$('#personal-to').value);
     state.personalAccount=accountNumber;state.personalProfile=await request(`/personal/${encodeURIComponent(accountNumber)}${query.size?'?'+query:''}`);
-    renderPersonalProfile();switchSection('personal',{route:false});
+    renderPersonalProfile();switchSection('personal',{route:false});window.kostakNetwork?.previewCustomer(accountNumber);
     if(push)history.pushState({accountNumber},'',`/Personal/${encodeURIComponent(accountNumber)}`);
   }catch(error){toast(error.message)}
 }
 function switchSection(section,{route=true}={}){
   state.section=section;$$('[id$="-section"]').forEach(item=>item.classList.add('hidden'));$(`#${section}-section`)?.classList.remove('hidden');
   $$('.nav-item').forEach(button=>button.classList.toggle('active',button.dataset.section===section));
-  const titles={transactions:'Transaction Monitoring',rules:'Detection Rules',settings:'Workspace Settings',personal:'Personal Wallet Account'};
+  const titles={transactions:'Transaction Monitoring',rules:'Detection Rules',settings:'Workspace Settings',personal:'Personal Wallet Account',network:'Network Intelligence',detection:'Detection Management'};
   $('#page-title').textContent=titles[section];$('#breadcrumb').textContent=section==='personal'?`WALLET / PERSONAL / ${state.personalAccount||''}`:`FRAUD OPERATIONS / ${section.toUpperCase()}`;
   if(section==='rules')loadRules();
-  if(route&&section!=='personal'&&location.pathname!=='/')history.pushState({},'', '/');
+  if(section==='network'){
+    if(route&&!/^\/Network$/i.test(location.pathname))history.pushState({},'', '/Network');
+    if(route)window.kostakNetwork?.show();
+  }else if(section==='detection'){
+    if(route&&!/^\/Detection$/i.test(location.pathname))history.pushState({},'', '/Detection');
+    if(route)window.kostakDetection?.show();
+  }else if(route&&section!=='personal'&&location.pathname!=='/')history.pushState({},'', '/');
 }
 async function init(){
   const route=location.pathname.match(/^\/Personal\/([^/]+)$/i);
@@ -805,4 +811,4 @@ $$('[data-personal-tab]').forEach(button=>button.onclick=()=>{$$('[data-personal
 $('#personal-back').onclick=()=>{switchSection('transactions');loadTransactions()};
 $('#personal-date-form').onsubmit=event=>{event.preventDefault();openPersonal(state.personalAccount,{push:false})};
 $('#personal-date-clear').onclick=()=>{$('#personal-from').value='';$('#personal-to').value='';openPersonal(state.personalAccount,{push:false})};
-window.addEventListener('popstate',()=>{const route=location.pathname.match(/^\/Personal\/([^/]+)$/i);if(route)openPersonal(decodeURIComponent(route[1]),{push:false});else switchSection('transactions',{route:false})});
+window.addEventListener('popstate',()=>{const route=location.pathname.match(/^\/Personal\/([^/]+)$/i);if(route)openPersonal(decodeURIComponent(route[1]),{push:false});else if(/^\/Network$/i.test(location.pathname)){switchSection('network',{route:false});window.kostakNetwork?.show()}else if(/^\/Detection$/i.test(location.pathname)){switchSection('detection',{route:false});window.kostakDetection?.show()}else switchSection('transactions',{route:false})});

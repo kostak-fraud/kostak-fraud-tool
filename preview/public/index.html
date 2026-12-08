@@ -1,5 +1,5 @@
-<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kostak Fraud Command</title><link rel="stylesheet" href="/styles.css"><style>.hidden{display:none!important}.modal-wrap{justify-content:center}.detail-value{font-family:'JetBrains Mono';font-size:10px}.rule-modal-grid{padding:0 20px}.rule-modal-grid label{display:grid;gap:6px;color:#7d8ea4;font-size:10px;margin:14px 0}.rule-modal-grid input,.rule-modal-grid textarea,.rule-modal-grid select{border:1px solid var(--line);background:#091019;color:#c1ccda;padding:9px;border-radius:4px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;padding:13px 20px;border-top:1px solid var(--line)}.detail-actions{display:flex;gap:7px}.section-title{margin:0 0 15px}.section-title h2{margin:0;font-size:18px}.section-title p{color:#687b92;font-size:11px}.inline-input{display:flex;gap:7px}.inline-input input{flex:1;background:#091019;color:#c1ccda;border:1px solid var(--line);padding:9px}.nav-item{width:100%}</style></head><body>
-<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">K</div><div><strong>KOSTAK</strong><span>FRAUD COMMAND</span></div></div><nav><button class="nav-item active" data-section="transactions"><span>⌁</span> Transactions <em id="nav-count">0</em></button><button class="nav-item" data-section="rules"><span>⌘</span> Rules <em id="rule-count">0</em></button><button class="nav-item" data-section="settings"><span>⚙</span> Settings</button></nav><div class="sidebar-foot"><span class="pulse-dot"></span> LOCAL ENVIRONMENT<br><small>demo-tenant · preview :3000</small></div></aside>
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kostak Fraud Command</title><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/network.css"><link rel="stylesheet" href="/detection.css"><style>.hidden{display:none!important}.modal-wrap{justify-content:center}.detail-value{font-family:'JetBrains Mono';font-size:10px}.rule-modal-grid{padding:0 20px}.rule-modal-grid label{display:grid;gap:6px;color:#7d8ea4;font-size:10px;margin:14px 0}.rule-modal-grid input,.rule-modal-grid textarea,.rule-modal-grid select{border:1px solid var(--line);background:#091019;color:#c1ccda;padding:9px;border-radius:4px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;padding:13px 20px;border-top:1px solid var(--line)}.detail-actions{display:flex;gap:7px}.section-title{margin:0 0 15px}.section-title h2{margin:0;font-size:18px}.section-title p{color:#687b92;font-size:11px}.inline-input{display:flex;gap:7px}.inline-input input{flex:1;background:#091019;color:#c1ccda;border:1px solid var(--line);padding:9px}.nav-item{width:100%}</style></head><body>
+<div class="app-shell"><aside class="sidebar"><div class="brand"><div class="brand-mark">K</div><div><strong>KOSTAK</strong><span>FRAUD COMMAND</span></div></div><nav><button class="nav-item active" data-section="transactions"><span>⌁</span> Transactions <em id="nav-count">0</em></button><button class="nav-item" data-section="rules"><span>⌘</span> Rules <em id="rule-count">0</em></button><button class="nav-item" data-section="settings"><span>⚙</span> Settings</button><button class="nav-item" data-section="network"><span aria-hidden="true">◇</span> Network Intelligence</button><button class="nav-item" data-section="detection"><span aria-hidden="true">◎</span> Detection Management</button></nav><div class="sidebar-foot"><span class="pulse-dot"></span> LOCAL ENVIRONMENT<br><small>demo-tenant · preview :3000</small></div></aside>
 <main><header class="topbar"><div><p class="eyebrow" id="breadcrumb">FRAUD OPERATIONS / TRANSACTIONS</p><h1 id="page-title">Transaction Monitoring</h1></div><div class="user-tools"><span class="system-health"><i></i> System operational</span><select id="user"><option>analyst.one</option><option>analyst.two</option><option>rule.author</option><option>viewer</option></select><div class="avatar" id="avatar">AN</div></div></header>
 <section class="content" id="transactions-section"><div class="metric-grid"><div class="metric"><span>Channel volume</span><strong id="volume">0</strong><small id="volume-note">POS records</small></div><div class="metric danger-metric"><span>Visible high risk</span><strong id="high-risk">0</strong><small>Score ≥ 60</small></div><div class="metric warning-metric"><span>Awaiting analyst</span><strong id="awaiting">0</strong><small>Current page</small></div><div class="metric"><span>Live generator</span><strong id="generator-label">PAUSED</strong><small>Synthetic data only</small></div></div>
 <div class="panel transaction-panel"><div class="channel-tabs"><button class="channel" data-channel="WALLET">Wallet</button><button class="channel active" data-channel="POS">Virtual POS</button><button class="channel" data-channel="PHYSICAL_POS">Physical POS</button><div class="channel-actions"><button class="btn ghost" id="stream">▶ Start stream</button><button class="btn primary" id="generate">＋ Generate 15</button></div></div>
@@ -8,8 +8,173 @@
 <div class="table-wrap"><table class="wide-table"><thead><tr><th class="check"><input type="checkbox" id="select-all"></th><th><span>Transaction ID</span><button class="column-filter" data-filter-field="id">⌄</button></th><th><span>Timestamp</span><button class="column-filter" data-filter-field="occurredAt">⌄</button></th><th><span>Customer</span><button class="column-filter" data-filter-field="customerRef">⌄</button></th><th><span>Instrument</span><button class="column-filter" data-filter-field="instrument">⌄</button></th><th><span>Merchant / Receiver</span><button class="column-filter" data-filter-field="counterparty">⌄</button></th><th><span>Type</span><button class="column-filter" data-filter-field="transactionType">⌄</button></th><th class="right"><span>Amount</span><button class="column-filter" data-filter-field="amount">⌄</button></th><th><span>Currency</span><button class="column-filter" data-filter-field="currency">⌄</button></th><th><span>Merchant Risk</span><button class="column-filter" data-filter-field="merchantRisk">⌄</button></th><th><span>3DS</span><button class="column-filter" data-filter-field="threeDs">⌄</button></th><th><span>Risk Score</span><button class="column-filter" data-filter-field="riskScore">⌄</button></th><th><span>Status</span><button class="column-filter" data-filter-field="reviewStatus">⌄</button></th><th><span>Assigned</span><button class="column-filter" data-filter-field="assignedAnalyst">⌄</button></th><th><span>Payment</span><button class="column-filter" data-filter-field="paymentBlocked">⌄</button></th><th></th></tr></thead><tbody id="tx-body"></tbody></table><div class="empty hidden" id="empty">No transactions match these filters.</div></div><div class="pagination"><span id="page-summary">Showing 0 records</span><div><button id="prev">←</button><span id="page-number">Page 1 / 1</span><button id="next">→</button></div></div></div></section>
 <section class="content hidden" id="rules-section"><div class="section-head"><div><h2>Detection rule library</h2><p>Field comparison rules execute against every generated transaction.</p></div><button class="btn primary" id="new-rule">＋ Create rule</button></div><div class="rule-grid" id="rule-grid"></div></section>
 <section class="content hidden" id="settings-section"><div class="settings-grid"><div class="panel settings-card"><h2>Demo identity</h2><p>The active identity is sent to the API and enforced for investigation locks.</p><div class="identity"><div class="avatar large" id="settings-avatar">AN</div><div><strong id="settings-user">analyst.one</strong><span>Fraud Analyst</span></div></div></div><div class="panel settings-card"><h2>Risk policy</h2><dl><div><dt>Review threshold</dt><dd>60 / 100</dd></div><div><dt>Automatic block</dt><dd>100 / 100</dd></div><div><dt>Lock lease</dt><dd>5 minutes</dd></div><div><dt>Tenant</dt><dd>demo-tenant</dd></div></dl></div><div class="panel settings-card"><h2>Environment</h2><p>Runs entirely locally. Synthetic records contain no real customer information.</p><span class="badge environment">LOCAL DEMO</span></div></div></section>
+<section class="content hidden" id="detection-section" aria-label="Detection Management">
+  <div class="detect-columns">
+    <section class="panel detect-panel" aria-labelledby="detect-config-title">
+      <div class="section-head"><div><h2 id="detect-config-title">Detection Configuration</h2><p id="detect-active"></p></div></div>
+      <form id="detect-config" class="detect-form">
+        <label>Detection mode <select name="mode" id="detect-modes"></select></label>
+        <label>Fusion method <select name="method"><option value="MANUAL">Manual Weighted Fusion</option><option value="LEARNED">Learned Risk Fusion</option></select></label>
+        <label>Graph signal in learned fusion <select name="separateGraph"><option value="true">Include separate graph signal</option><option value="false">Exclude separate graph signal</option></select></label>
+        <label>Missing-signal policy <select name="fallback"><option value="AVAILABLE">Use available signals, then rules</option><option value="RULE_ONLY">Use rules if a signal is missing</option></select></label>
+        <label>Review threshold <input name="review" min="1" max="99" type="number" required></label>
+        <label>Blocking threshold <input name="block" min="2" max="100" type="number" required></label>
+        <fieldset class="detect-weights"><legend>Signal weights</legend>
+          <label>Rules <input name="rule" min="0" max="100" step="0.1" type="number" required></label>
+          <label>ML <input name="ml" min="0" max="100" step="0.1" type="number" required></label>
+          <label>Anomaly <input name="anomaly" min="0" max="100" step="0.1" type="number" required></label>
+          <label>Behavior <input name="behavior" min="0" max="100" step="0.1" type="number" required></label>
+          <label>Network <input name="graph" min="0" max="100" step="0.1" type="number" required></label>
+        </fieldset>
+        <div class="detect-actions"><button class="btn primary" type="submit">Save configuration</button><span id="detect-enabled"></span></div>
+      </form>
+      <details class="detect-section"><summary>Configuration and model history</summary><div id="detect-history"></div></details>
+    </section>
+    <section class="panel detect-panel" aria-labelledby="detect-model-title">
+      <div class="section-head"><div><h2 id="detect-model-title">Model Management</h2><p id="detect-worker"></p></div></div>
+      <form id="detect-dataset" class="detect-form">
+        <label>Dataset source <select name="source"><option value="SYNTHETIC">Adaptive synthetic</option><option value="COMBINED">Synthetic and verified feedback</option><option value="VERIFIED_ANALYST">Verified feedback only</option><option value="HISTORICAL_VERIFIED">Historical verified JSON</option><option value="LEGACY">Legacy synthetic baseline</option></select></label>
+        <label>Dataset size <input name="size" type="number" min="600" max="50000" value="1800" required></label>
+        <label>Random seed <input name="seed" type="number" min="0" max="4294967295" value="20261208" required></label>
+        <label>Fraud share (%) <input name="fraudRate" type="number" min="0.5" max="35" value="13" step="0.1" required></label>
+        <label id="detect-import-label" hidden>Verified dataset JSON <input name="historical" type="file" accept=".json,application/json"></label>
+        <label id="detect-simulated-label" hidden><input name="includeSimulated" type="checkbox"> Include labeled test reviews</label>
+        <button class="btn ghost" type="submit">Generate dataset</button>
+      </form>
+      <form id="detect-train" class="detect-form detect-section">
+        <label class="detect-wide">Training dataset <select id="detect-datasets" name="datasetId" required></select></label>
+        <label>Training search <select name="preset"><option value="STANDARD">Standard</option><option value="QUICK">Quick</option></select></label>
+        <label>Candidate model <select name="variant"><option value="GRAPH_ENRICHED">Graph-enriched (108 features)</option><option value="TABULAR">Tabular (97 features)</option></select></label>
+        <label>Equal alert budget (%) <input name="alertBudget" type="number" min="1" max="50" value="10" step="0.1" required></label>
+        <details class="detect-wide"><summary>Threshold objectives and constraints</summary><div class="detect-form">
+          <label>Primary validation objective <select name="objective"><option>MAX_F1</option><option>MAX_F_BETA</option><option>MAX_RECALL</option><option>MIN_PRECISION</option><option>MAX_FPR</option><option>FIXED_BUDGET</option><option>COST_SENSITIVE</option></select></label>
+          <label>F-beta value <input name="beta" type="number" min="0.1" max="20" value="2" step="0.1"></label>
+          <label>Minimum precision <input name="minPrecision" type="number" min="0.01" max="1" value=".75" step=".01"></label>
+          <label>Maximum FPR <input name="maxFpr" type="number" min="0" max="1" value=".03" step=".01"></label>
+          <label>False positive cost <input name="falsePositiveCost" type="number" min="0.01" max="10000" value="1" step=".01"></label>
+          <label>False negative cost <input name="falseNegativeCost" type="number" min="0.01" max="10000" value="8" step=".01"></label>
+        </div></details>
+        <div class="detect-actions"><button class="btn primary" type="submit">Train models</button><span id="detect-job" role="status"></span></div>
+      </form>
+      <div class="detect-form detect-section">
+        <label class="detect-wide">Model version <select id="detect-models"></select></label>
+        <div class="detect-actions"><button type="button" class="btn primary" id="detect-activate">Activate model</button><button type="button" class="btn ghost" id="detect-rollback">Roll back model</button></div>
+      </div>
+    </section>
+  </div>
+  <p id="detect-message" class="detect-message" aria-live="polite"></p>
+  <section class="panel detect-panel" aria-labelledby="learning-title">
+    <div class="section-head"><div><h2 id="learning-title">Adaptive Learning</h2><p id="learning-summary"></p></div><button id="learning-refresh" class="btn ghost" type="button">Refresh learning data</button></div>
+    <div id="learning-statistics"></div>
+    <details class="detect-section"><summary>Learning and shadow settings</summary>
+      <form id="learning-config" class="detect-form">
+        <label>Automatic retraining <select name="automatic"><option value="false">Off</option><option value="true">On</option></select></label>
+        <label>New label trigger <input name="newLabels" type="number" min="1" max="50000" required></label>
+        <label>New fraud trigger <input name="newFraud" type="number" min="1" max="50000" required></label>
+        <label>Interval (hours) <input name="intervalHours" type="number" min="1" max="8760" required></label>
+        <label>Retry cooldown (minutes) <input name="cooldownMinutes" type="number" min="1" max="1440" required></label>
+        <label>Minimum verified labels <input name="minimumLabels" type="number" min="20" max="50000" required></label>
+        <label>Minimum per class <input name="minimumClass" type="number" min="2" max="1000" required></label>
+        <label>Minimum explicit confidence <input name="minConfidence" type="number" min="0" max="1" step=".01" required></label>
+        <label>Synthetic retraining rows <input name="datasetSize" type="number" min="600" max="50000" required></label>
+        <label>Retraining fraud share <input name="fraudRate" type="number" min=".005" max=".35" step=".001" required></label>
+        <label>Uncertainty sampling share <input name="uncertaintyShare" type="number" min="0" max="1" step=".01" required></label>
+        <label>Diversity sampling share <input name="diversityShare" type="number" min="0" max="1" step=".01" required></label>
+        <label>Drift PSI trigger <input name="driftThreshold" type="number" min=".10" max="5" step=".01" required></label>
+        <label>Minimum monitoring sample <input name="minimumDriftRows" type="number" min="20" max="50000" required></label>
+        <label>Label maturity (hours) <input name="maturityHours" type="number" min="0" max="8760" required></label>
+        <label>Performance F1 drop trigger <input name="degradationDrop" type="number" min=".01" max="1" step=".01" required></label>
+        <label>Shadow model <select name="shadowVersion" id="learning-shadow"></select></label>
+        <label>Shadow traffic share <input name="shadowRate" type="number" min="0" max="1" step=".01" required></label>
+        <div class="detect-actions"><button class="btn primary" type="submit">Save learning settings</button></div>
+      </form>
+    </details>
+    <details class="detect-section"><summary>Active Learning Queue</summary><div id="learning-queue"></div></details>
+    <details class="detect-section"><summary>Verified feedback and training history</summary><div id="learning-history"></div></details>
+    <details class="detect-section"><summary>Model drift monitoring</summary><div id="learning-drift"></div></details>
+    <p id="learning-message" class="detect-message" role="status"></p>
+  </section>
+  <section class="panel detect-panel" aria-labelledby="detect-performance-title">
+    <div class="section-head"><div><h2 id="detect-performance-title">Model Performance</h2><p id="detect-report-meta">Train a model to view its held-out results.</p></div>
+      <label id="detect-performance-picker" hidden>Model <select id="detect-performance-model"><option value="supervised">Supervised classifier</option><option value="anomaly">Isolation Forest</option></select></label></div>
+    <div id="detect-performance"></div>
+    <div class="detect-charts" id="detect-curves" hidden><figure><figcaption>Precision–recall</figcaption><canvas id="detect-pr" aria-label="Test precision–recall curve"></canvas></figure><figure><figcaption>ROC curve</figcaption><canvas id="detect-roc" aria-label="Test receiver operating characteristic curve"></canvas></figure></div>
+    <div id="detect-model-extra"></div>
+  </section>
+  <section class="panel detect-panel" aria-labelledby="detect-comparison-title">
+    <div class="section-head"><div><h2 id="detect-comparison-title">Detection Comparison</h2><p id="detect-comparison-meta">Results appear when training and the held-out evaluation finish.</p></div><div id="detect-downloads" class="detect-actions" hidden></div></div><div id="detect-comparison"></div>
+  </section>
+  <section class="panel detect-panel" id="learning-compare" aria-label="Adaptive model comparison" hidden>
+    <div class="section-head"><div><h2>Champion / Challenger</h2><p id="learning-compare-meta"></p></div><div id="learning-exports" class="detect-actions"></div></div>
+    <div id="learning-results"></div>
+    <details class="detect-section"><summary>Mode-specific threshold recommendations</summary>
+      <form class="detect-form" id="learning-threshold">
+        <label>Policy mode <select id="learning-threshold-mode" name="mode"></select></label>
+        <label>Validation objective <select id="learning-objective" name="objective"></select></label>
+        <div id="learning-recommendation" class="detect-wide"></div>
+        <label>Include proposed score block <select name="includeBlock"><option value="false">Review only</option><option value="true">Include eligible block threshold</option></select></label>
+        <button class="btn primary" type="submit">Apply selected recommendation</button>
+      </form>
+      <p class="detect-muted">Rule hard blocks remain effective in all modes. Recommendations use validation data.</p>
+    </details>
+  </section>
+</section>
+<section class="content hidden" id="network-section" aria-label="Network Intelligence">
+  <div class="panel network-toolbar">
+    <form id="network-search" class="network-search" role="search">
+      <label>Find an entity <input id="network-query" type="search" placeholder="Name or identifier" autocomplete="off"></label>
+      <button class="btn primary" type="submit">Search</button>
+      <label>Matching entities <select id="network-results" aria-label="Matching entities"></select></label>
+      <button class="btn ghost" type="button" id="network-demo">Load synthetic example</button>
+    </form>
+    <form id="network-filters" class="network-filters">
+      <label>Entity type <select name="type" id="network-entity-types"></select></label>
+      <label>Relationship <select name="relationship" id="network-relationship-types"></select></label>
+      <label>Status <select name="status" id="network-status-types"></select></label>
+      <label>Min. risk <input name="minRisk" type="number" min="0" max="100" value="0"></label>
+      <label>From (UTC) <input name="from" type="date"></label>
+      <label>To (UTC) <input name="to" type="date"></label>
+      <label>As of <input name="asOf" type="datetime-local" step="0.001" title="Evaluation time in your local time zone"></label>
+      <label>Hop depth <select name="depth"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option></select></label>
+      <label>Traversal <select name="strategy"><option value="bfs">Breadth-first</option><option value="dfs">Depth-first</option></select></label>
+      <label>Direction <select name="direction"><option value="both">Both</option><option value="out">Outgoing</option><option value="in">Incoming</option></select></label>
+      <label>View <select name="view"><option value="neighborhood">Neighborhood</option><option value="component">Connected component</option><option value="community">Community</option></select></label>
+      <button class="btn ghost" type="submit">Apply filters</button>
+    </form>
+  </div>
+  <div class="network-workspace">
+    <div class="panel network-visualization">
+      <div class="network-controls">
+        <button class="btn ghost" type="button" data-network-zoom="out" aria-label="Zoom out">−</button>
+        <button class="btn ghost" type="button" data-network-zoom="in" aria-label="Zoom in">+</button>
+        <button class="btn ghost" type="button" data-network-zoom="fit">Fit to view</button>
+        <button class="btn ghost" type="button" id="network-expand" disabled>Expand</button>
+        <button class="btn ghost" type="button" id="network-collapse" disabled>Collapse</button>
+        <select id="network-visible-entity" aria-label="Select a visible entity"></select>
+        <select id="network-visible-edge" aria-label="Select a visible relationship"></select>
+      </div>
+      <div class="network-canvas-wrap"><canvas id="network-canvas" aria-label="Graph of the selected entity and its relationships"></canvas></div>
+      <div class="network-legend" id="network-legend"></div>
+      <p class="network-message" id="network-message" role="status">Select an entity to explore its relationships.</p>
+    </div>
+    <aside class="panel network-inspector" aria-label="Network investigation">
+      <form id="network-path" class="network-path">
+        <label>Find a connection <input type="search" id="network-target-query" placeholder="Name or identifier" autocomplete="off"></label>
+        <button class="btn ghost" type="submit">Find entity</button>
+        <label>Destination <select id="network-target" aria-label="Connection destination"></select></label>
+        <label>Path <select id="network-path-mode"><option value="false">Fewest hops</option><option value="true">Strongest links</option></select></label>
+        <button class="btn primary" id="network-find-path" type="button">Find connections</button>
+        <button class="btn ghost" id="network-clear-path" type="button" hidden>Clear highlight</button>
+        <p id="network-path-result" role="status"></p>
+      </form>
+      <div id="network-cluster" hidden></div>
+      <div id="network-inspector" aria-live="polite"><p>Select a node or relationship to inspect it.</p></div>
+    </aside>
+  </div>
+</section>
 <section class="content hidden personal-page" id="personal-section">
   <div class="personal-head"><button class="btn ghost" id="personal-back">← Transactions</button><div><p class="eyebrow">PERSONAL WALLET ACCOUNT</p><h2 id="personal-name">Customer</h2><span id="personal-number" class="mono"></span></div><span id="personal-status" class="personal-status"></span></div>
+  <div class="personal-network-summary"><button class="btn ghost" type="button" id="personal-view-network">View Network</button><span>Network Risk Score <b id="personal-network-score">Unavailable</b></span><span>Related Fraud Entities <b id="personal-network-related">Unavailable</b></span></div>
   <div class="personal-metrics"><article><span>Total wallet balance</span><strong id="personal-balance">₺0</strong><small>Across linked wallets</small></article><article><span>Monthly volume</span><strong id="personal-monthly-volume">₺0</strong><small>Last 30 days</small></article><article><span>Monthly transactions</span><strong id="personal-monthly-count">0</strong><small>Last 30 days</small></article><article><span>Linked products</span><strong id="personal-products">0</strong><small>Wallets + prepaid cards</small></article></div>
   <div class="personal-tabs" role="tablist"><button class="active" data-personal-tab="info">Customer information</button><button data-personal-tab="wallets">Wallets</button><button data-personal-tab="transactions">Transactions</button><button data-personal-tab="cards">Cards</button><button data-personal-tab="devices">Devices</button><button data-personal-tab="activity">Activity history</button></div>
   <div class="personal-tab-panel" data-personal-panel="info"><div class="personal-grid" id="personal-info-grid"></div><section class="personal-subsection"><div class="personal-section-title"><h3>Wallet status history</h3><span>Complete state changes</span></div><div class="status-history" id="personal-status-history"></div></section></div>
@@ -21,8 +186,8 @@
 </section>
 </main></div>
 
-<div class="overlay hidden" id="detail-overlay"><aside class="drawer"><header><div><p class="eyebrow">INVESTIGATION CASE</p><h2 id="detail-id">—</h2></div><button class="close" data-close="detail">×</button></header><div class="case-banner"><div><span>Total risk</span><strong id="detail-risk">0<small>/100</small></strong></div><div><span>Review status</span><b id="detail-status"></b></div><div><span>Assigned analyst</span><b id="detail-analyst">—</b></div></div><div class="lock-warning hidden" id="lock-warning">🔒 Read-only — another analyst owns the active lease or this identity has no edit permission.</div><div class="drawer-body"><section><h3>Transaction intelligence</h3><div class="info-grid" id="detail-info"></div></section><section><h3>Rule evidence <em id="hit-count">0</em></h3><div class="hit-list" id="hit-list"></div></section><section><h3>Analyst notes <em id="comment-count">0</em></h3><div class="comments" id="comments"></div><form class="comment-form" id="comment-form"><textarea id="comment" placeholder="Add investigation note…"></textarea><button class="btn primary">Add note</button></form></section><section><h3>Audit trail</h3><div class="timeline" id="timeline"></div></section></div><footer class="decision-bar"><button class="btn hold decision" data-status="ON_HOLD">On Hold</button><button class="btn success decision" data-status="NOT_FRAUD">✓ Not Fraud</button><button class="btn danger decision" data-status="FRAUD">⚑ Confirm Fraud</button></footer></aside></div>
+<div class="overlay hidden" id="detail-overlay"><aside class="drawer"><header><div><p class="eyebrow">INVESTIGATION CASE</p><h2 id="detail-id">—</h2></div><button class="close" data-close="detail">×</button></header><div class="case-banner"><div><span>Total risk</span><strong id="detail-risk">0<small>/100</small></strong></div><div><span>Review status</span><b id="detail-status"></b></div><div><span>Assigned analyst</span><b id="detail-analyst">—</b></div></div><div class="lock-warning hidden" id="lock-warning">🔒 Read-only — another analyst owns the active lease or this identity has no edit permission.</div><div class="drawer-body"><section><h3>Transaction intelligence</h3><button class="btn ghost" type="button" id="transaction-view-network">View Network</button><div class="info-grid" id="detail-info"></div></section><section><h3>Rule evidence <em id="hit-count">0</em></h3><div class="hit-list" id="hit-list"></div></section><section id="detection-analysis"><h3>Detection Analysis</h3></section><section><h3>Analyst notes <em id="comment-count">0</em></h3><div class="comments" id="comments"></div><form class="comment-form" id="comment-form"><textarea id="comment" placeholder="Add investigation note…"></textarea><button class="btn primary">Add note</button></form></section><section><h3>Audit trail</h3><div class="timeline" id="timeline"></div></section></div><footer class="decision-bar"><button class="btn hold decision" data-status="ON_HOLD">On Hold</button><button class="btn success decision" data-status="NOT_FRAUD">✓ Not Fraud</button><button class="btn danger decision" data-status="FRAUD">⚑ Confirm Fraud</button></footer></aside></div>
 
 <div class="overlay modal-wrap hidden" id="rule-overlay"><form class="modal" id="rule-form"><header><div><p class="eyebrow">NO-CODE RULE BUILDER</p><h2>Create detection rule</h2></div><button type="button" class="close" data-close="rule">×</button></header><div class="rule-modal-grid"><label>Rule name<input name="name" required placeholder="e.g. Large non-3DS payment"></label><label>Description<textarea name="description" placeholder="Explain why this behavior is risky"></textarea></label><div class="form-row"><label>Channel<select name="channel"><option value="POS">Virtual POS</option><option value="WALLET">Wallet</option><option value="PHYSICAL_POS">Physical POS</option></select></label><label>Risk points<input name="scoreContribution" type="number" min="1" max="100" value="60"></label></div><div class="builder"><span>IF</span><select name="fieldName"><option value="amount">amount</option><option value="currency">currency</option><option value="merchantRisk">merchant risk</option><option value="threeDs">3D Secure</option><option value="transactionType">transaction type</option></select><select name="operator"><option>EQ</option><option>NE</option><option>GT</option><option selected>GTE</option><option>LT</option><option>LTE</option><option>CONTAINS</option></select><input name="expectedValue" value="10000"></div></div><div class="modal-actions"><button type="button" class="btn ghost" data-close="rule">Cancel</button><button class="btn primary">Create rule</button></div></form></div>
 <div class="overlay modal-wrap hidden" id="filter-overlay"><form class="filter-modal" id="filter-form"><header><div><p class="eyebrow">COLUMN FILTER</p><h2 id="filter-title">Filter column</h2></div><button type="button" class="close" data-close="filter">×</button></header><div class="filter-form-body"><label>Operator<select id="filter-operator"></select></label><label>Value<span id="filter-value-host"></span></label><small id="filter-help"></small></div><footer><button type="button" class="btn danger hidden" id="remove-filter">Remove filter</button><span></span><button type="button" class="btn ghost" data-close="filter">Cancel</button><button class="btn primary">Apply filter</button></footer></form></div>
-<div class="toast hidden" id="toast"></div><script src="/app.js"></script></body></html>
+<div class="toast hidden" id="toast"></div><script src="/app.js"></script><script src="/network-canvas.js"></script><script src="/network.js"></script><script src="/detection.js"></script><script src="/adaptive-learning.js"></script></body></html>
