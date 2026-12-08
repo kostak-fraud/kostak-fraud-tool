@@ -10,6 +10,7 @@ const environment = {
   ...process.env,
   PORT: String(port),
   BASE_URL: baseUrl,
+  KOSTAK_SIMULATED_FEEDBACK: "1",
   KOSTAK_DATA_FILE: join(temporaryDirectory, "kostak.json")
 };
 
@@ -37,6 +38,12 @@ try {
   if (!ready) throw new Error("Preview server did not become healthy");
   await run("preview/smoke-test.mjs");
   await run("preview/invariant-test.mjs");
+  await run("preview/graph/graph-test.mjs");
+  await run("preview/graph/integration-test.mjs");
+  await run("preview/detection/detection-test.mjs");
+  await run("preview/detection/integration-test.mjs");
+  await run("preview/detection/adaptive-test.mjs");
+  await run("preview/detection/adaptive-integration-test.mjs");
   console.log("Integration suite PASS");
 } finally {
   server.kill("SIGTERM");

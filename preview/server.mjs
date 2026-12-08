@@ -1,9 +1,16 @@
 import http from "node:http";
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { readFile, writeFile, mkdir, rename } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
+import { GraphIndex } from "./graph/model.mjs";
+import { GraphRequestError, NetworkExplorer } from "./graph/explorer.mjs";
+import { riskConfiguration } from "./graph/risk.mjs";
+import { loadGraphDemo } from "./graph/demo.mjs";
+import { scoreRules } from "./detection/rules.mjs";
+import { DetectionError, DetectionService } from "./detection/service.mjs";
+import { comparisonCsv } from "./detection/experiments.mjs";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(root, "public");
@@ -13,6 +20,12 @@ const port = Number(process.env.PORT || 3000);
 const threshold = 60;
 let stream = null;
 let state;
+let detection;
+let pendingIngestion = Promise.resolve();
+let streamInFlight = false;
+let pendingSave = Promise.resolve();
+const graphSettings = riskConfiguration(JSON.parse(process.env.KOSTAK_GRAPH_RISK || "{}"));
+const networkExplorer = new NetworkExplorer(new GraphIndex(() => state), graphSettings);
 
 const json = (res, status, body) => {
   const content = JSON.stringify(body);
@@ -281,11 +294,11 @@ function rule(name, description, channel, fieldName, operator, expectedValue, sc
   return { id: randomUUID(), name, description, channel, fieldName, operator, expectedValue, scoreContribution, active: true, version: 1, createdAt: timestamp, updatedAt: timestamp };
 }
 
-function makeTransaction(channel = choice(["WALLET", "POS", "PHYSICAL_POS"]), forceSuspicious = false) {
+function makeTransaction(channel = choice(["WALLET", "POS", "PHYSICAL_POS"]), forceSuspicious = false, scenario, temporalRules = false) {
   const suspicious = forceSuspicious || Math.random() < .24;
   const tx = {
     id: randomUUID(), tenantId: "demo-tenant", channel,
-    occurredAt: new Date(Date.now() - Math.random() * 45 * 60 * 1000).toISOString(),
+    occurredAt: new Date(Date.now() - Math.random() * 45 * 60 * 1000).toISOString(), graphRecordedAt: now(),
     amount: 0, currency: Math.random() < .92 ? "TRY" : "USD", customerRef: ref("CUS", 500),
     senderRef: ref("ACC", 700), receiverRef: ref("ACC", 700), cardRef: null, merchantRef: null,
     merchantRisk: null, terminalRef: null, transactionType: "", threeDs: false,
@@ -295,12 +308,13 @@ function makeTransaction(channel = choice(["WALLET", "POS", "PHYSICAL_POS"]), fo
   if (channel === "WALLET") {
     tx.transactionType = Math.random() < .5 ? "WALLET_TRANSFER" : "CASH_IN";
     tx.amount = suspicious ? between(15000, 45000) : between(50, 9000);
+    if (scenario) Object.assign(tx, scenario);
     enrichWalletTransaction(tx);
-    if (forceSuspicious) {
+    if (!scenario && forceSuspicious) {
       tx.transactionType = "WALLET_TRANSFER";
       tx.senderIsCustomer = true;
       tx.senderAccountNumber = "CUS-VELOCITY-001";
-    } else if (Math.random() < .35) {
+    } else if (!scenario && Math.random() < .35) {
       tx.transactionType = "WALLET_TRANSFER";
       tx.receiverIsCustomer = true;
       tx.receiverAccountNumber = "CUS-FUNNEL-001";
@@ -315,25 +329,14 @@ function makeTransaction(channel = choice(["WALLET", "POS", "PHYSICAL_POS"]), fo
     tx.amount = suspicious ? between(8000, 35000) : between(25, 12000);
     tx.transactionType = channel === "POS" ? "ECOM_PURCHASE" : "TERMINAL_PURCHASE";
     if (channel === "PHYSICAL_POS") tx.terminalRef = ref("TERM", 160);
+    if (scenario) Object.assign(tx, scenario);
   }
-  evaluate(tx);
+  const available = temporalRules ? state.transactions.filter(item => Date.parse(item.graphRecordedAt || item.createdAt || item.occurredAt) < Date.parse(tx.graphRecordedAt)) : state.transactions;
+  evaluate(tx, available);
+  if (tx.transactionType === "WALLET_TRANSFER") tx.graphTransferRecorded = !tx.paymentBlocked;
   enrichVirtualPosTransaction(tx);
   enrichPhysicalPosTransaction(tx);
   return tx;
-}
-
-function compare(actual, operator, expected) {
-  if (typeof actual === "number") {
-    const right = Number(expected); if (Number.isNaN(right)) return false;
-    return operator === "EQ" ? actual === right : operator === "NE" ? actual !== right : operator === "GT" ? actual > right : operator === "GTE" ? actual >= right : operator === "LT" ? actual < right : actual <= right;
-  }
-  const left = String(actual).toLowerCase(), right = String(expected).toLowerCase();
-  if (operator === "CONTAINS") return left.includes(right);
-  if (operator === "NOT_CONTAINS") return !left.includes(right);
-  if (operator === "STARTS_WITH") return left.startsWith(right);
-  if (operator === "ENDS_WITH") return left.endsWith(right);
-  const cmp = left.localeCompare(right);
-  return operator === "EQ" ? cmp === 0 : operator === "NE" ? cmp !== 0 : operator === "GT" ? cmp > 0 : operator === "GTE" ? cmp >= 0 : operator === "LT" ? cmp < 0 : cmp <= 0;
 }
 
 const RULE_EXCLUDED_FIELDS = new Set(["id", "ruleSummary", "riskScore", "reviewStatus", "assignedAnalyst"]);
@@ -398,136 +401,6 @@ function validateRuleDefinition(channel, definition) {
     if (!ruleFieldAllowed(channel, item.field)) return false;
     return !["SUM", "AVG", "MIN", "MAX"].includes(item.metric) || NUMERIC_RULE_FIELDS.has(item.field);
   });
-}
-
-function compareRuleValue(actual, operator, expected) {
-  if (["GT", "GTE", "LT", "LTE"].includes(operator) || typeof actual === "number") {
-    const left = Number(actual), right = Number(expected);
-    if (!Number.isFinite(left) || !Number.isFinite(right)) return false;
-    return operator === "EQ" ? left === right : operator === "NE" ? left !== right : operator === "GT" ? left > right : operator === "GTE" ? left >= right : operator === "LT" ? left < right : left <= right;
-  }
-  const left = String(actual ?? "").toLocaleLowerCase("tr-TR"), right = String(expected ?? "").toLocaleLowerCase("tr-TR");
-  if (operator === "EQ") return left === right;
-  if (operator === "NE") return left !== right;
-  if (operator === "CONTAINS") return left.includes(right);
-  if (operator === "NOT_CONTAINS") return !left.includes(right);
-  if (operator === "STARTS_WITH") return left.startsWith(right);
-  if (operator === "ENDS_WITH") return left.endsWith(right);
-  return false;
-}
-
-function combineRuleResults(items, predicate) {
-  if (!items.length) return true;
-  let result = predicate(items[0]);
-  for (let index = 1; index < items.length; index++) result = items[index].connector === "OR" ? result || predicate(items[index]) : result && predicate(items[index]);
-  return result;
-}
-
-function windowMilliseconds(window) {
-  const multiplier = window.unit === "DAY" ? 86400000 : window.unit === "HOUR" ? 3600000 : 60000;
-  return Number(window.value) * multiplier;
-}
-
-function aggregateRuleValue(items, condition) {
-  if (condition.metric === "COUNT") return items.length;
-  if (condition.metric === "DISTINCT") return new Set(items.map(item => item[condition.field]).filter(value => value !== null && value !== undefined && value !== "")).size;
-  const values = items.map(item => Number(item[condition.field])).filter(Number.isFinite);
-  if (!values.length) return 0;
-  if (condition.metric === "SUM") return values.reduce((sum, value) => sum + value, 0);
-  if (condition.metric === "AVG") return values.reduce((sum, value) => sum + value, 0) / values.length;
-  if (condition.metric === "MIN") return Math.min(...values);
-  return Math.max(...values);
-}
-
-function usableRuleIdentity(value) {
-  const normalized = String(value ?? "").trim();
-  return Boolean(normalized) && normalized.toLocaleUpperCase("tr-TR") !== "N/A";
-}
-
-function calculateMetric(tx, subject, definition, metric, pool, anchor) {
-  const start = anchor - windowMilliseconds(metric.window);
-  const filters = definition.filters || [];
-  const candidates = pool.filter(item => {
-    if (item.channel !== tx.channel) return false;
-    const candidateTime = Date.parse(item.transactionDate || item.occurredAt);
-    if (!Number.isFinite(candidateTime) || candidateTime < start || candidateTime > anchor) return false;
-    if (metric.groupBy) {
-      const identity = item[metric.groupBy];
-      if (!usableRuleIdentity(identity) || identity !== subject) return false;
-    }
-    return !filters.length || combineRuleResults(filters, filter => compareRuleValue(item[filter.field], filter.operator, filter.value));
-  });
-  return { value: Math.round(aggregateRuleValue(candidates, metric) * 100) / 100, sampleSize: candidates.length };
-}
-
-function evaluateMetricFormula(values, expression) {
-  const operands = [Number(values[expression.startMetric])], operators = [];
-  for (const operation of expression.operations || []) {
-    operands.push(Number(values[operation.metricId]));
-    operators.push(operation.operator);
-  }
-  if (operands.some(value => !Number.isFinite(value))) return { matched: false, result: null };
-  for (let index = 0; index < operators.length;) {
-    if (operators[index] !== "MULTIPLY" && operators[index] !== "DIVIDE") { index++; continue; }
-    if (operators[index] === "DIVIDE" && operands[index + 1] === 0) return { matched: false, result: null };
-    operands.splice(index, 2, operators[index] === "MULTIPLY" ? operands[index] * operands[index + 1] : operands[index] / operands[index + 1]);
-    operators.splice(index, 1);
-  }
-  let result = operands[0];
-  for (let index = 0; index < operators.length; index++) result = operators[index] === "ADD" ? result + operands[index + 1] : result - operands[index + 1];
-  result = typeof result === "number" ? Math.round(result * 100) / 100 : result;
-  return { matched: compareRuleValue(result, expression.comparator, expression.value), result };
-}
-
-function evaluateMetricRule(tx, definition, pool, anchor) {
-  const groupedMetrics = definition.metrics.filter(item => item.groupBy);
-  const subjects = groupedMetrics.length ? [...new Set(groupedMetrics.map(item => tx[item.groupBy]).filter(usableRuleIdentity))] : [null];
-  if (!subjects.length) return { matched: false, evidence: [], sampleSize: 0 };
-  let fallback = null;
-  for (const subject of subjects) {
-    const values = {}, evidence = [];
-    let sampleSize = 0;
-    for (const metric of definition.metrics) {
-      const calculated = calculateMetric(tx, subject, definition, metric, pool, anchor);
-      values[metric.id] = calculated.value;
-      sampleSize += calculated.sampleSize;
-      evidence.push({ id: metric.id, metric: metric.metric, field: metric.field || null, groupBy: metric.groupBy || null, window: metric.window, subject, actual: calculated.value, sampleSize: calculated.sampleSize });
-    }
-    const formula = evaluateMetricFormula(values, definition.expression);
-    const result = { matched: formula.matched, evidence, sampleSize, subject, formulaResult: formula.result };
-    if (result.matched) return result;
-    fallback ||= result;
-  }
-  return fallback || { matched: false, evidence: [], sampleSize: 0 };
-}
-
-function evaluateNoCodeRule(tx, ruleDefinition) {
-  const anchor = Date.parse(tx.transactionDate || tx.occurredAt);
-  if (!Number.isFinite(anchor)) return { matched: false, evidence: [] };
-  const filters = ruleDefinition.filters || [];
-  if (filters.length && !combineRuleResults(filters, item => compareRuleValue(tx[item.field], item.operator, item.value))) return { matched: false, evidence: [] };
-  const pool = state.transactions.some(item => item.id === tx.id) ? state.transactions : [...state.transactions, tx];
-  if (Array.isArray(ruleDefinition.metrics)) return evaluateMetricRule(tx, ruleDefinition, pool, anchor);
-  const start = anchor - windowMilliseconds(ruleDefinition.window);
-  const candidates = pool.filter(item => {
-    if (item.channel !== tx.channel) return false;
-    const candidateTime = Date.parse(item.transactionDate || item.occurredAt);
-    if (!Number.isFinite(candidateTime) || candidateTime < start || candidateTime > anchor) return false;
-    if (ruleDefinition.groupBy && (tx[ruleDefinition.groupBy] == null || item[ruleDefinition.groupBy] !== tx[ruleDefinition.groupBy])) return false;
-    return !filters.length || combineRuleResults(filters, filter => compareRuleValue(item[filter.field], filter.operator, filter.value));
-  });
-  const evidence = ruleDefinition.aggregates.map(condition => ({
-    metric: condition.metric,
-    field: condition.field || null,
-    actual: Math.round(aggregateRuleValue(candidates, condition) * 100) / 100,
-    operator: condition.operator,
-    expected: Number(condition.value)
-  }));
-  const matched = combineRuleResults(ruleDefinition.aggregates, condition => {
-    const found = evidence.find(item => item.metric === condition.metric && item.field === (condition.field || null) && item.operator === condition.operator && item.expected === Number(condition.value));
-    return compareRuleValue(found?.actual, condition.operator, condition.value);
-  });
-  return { matched, evidence, sampleSize: candidates.length };
 }
 
 const PHYSICAL_POS_FILTER_FIELDS = new Set([
@@ -606,18 +479,13 @@ function matchesColumnFilter(tx, filter) {
   return false;
 }
 
-function evaluate(tx) {
+function evaluate(tx, transactions = state.transactions) {
   const manualDecision = tx.decisionBy && tx.decisionBy !== "System";
-  tx.ruleHits = state.rules.filter(r => r.active && r.channel === tx.channel).map(ruleItem => {
-    if (ruleItem.definition) {
-      const result = evaluateNoCodeRule(tx, ruleItem.definition);
-      return result.matched ? { id: randomUUID(), ruleId: ruleItem.id, ruleName: ruleItem.name, scoreContribution: ruleItem.scoreContribution, matchedAt: now(), evidence: result.evidence, sampleSize: result.sampleSize, subject: result.subject ?? null, formulaResult: result.formulaResult ?? null } : null;
-    }
-    return tx[ruleItem.fieldName] != null && compare(tx[ruleItem.fieldName], ruleItem.operator, ruleItem.expectedValue) ?
-      { id: randomUUID(), ruleId: ruleItem.id, ruleName: ruleItem.name, scoreContribution: ruleItem.scoreContribution, matchedAt: now() } : null;
-  }).filter(Boolean);
-  tx.riskScore = Math.min(100, tx.ruleHits.reduce((sum, hit) => sum + hit.scoreContribution, 0));
-  tx.paymentBlocked = tx.riskScore === 100;
+  if (tx.detection && tx.detection.fusion.mode !== "RULE_ONLY") return;
+  const rules = scoreRules(tx, state.rules, transactions);
+  tx.ruleHits = rules.hits;
+  tx.riskScore = rules.score;
+  tx.paymentBlocked = rules.hardBlock;
   if (!manualDecision) {
     tx.reviewStatus = tx.riskScore >= threshold ? "WAITING_FOR_REVIEW" : "NOT_FRAUD";
     tx.decisionBy = "System";
@@ -628,7 +496,17 @@ function reEvaluateAllTransactions() {
   for (const transaction of [...state.transactions].sort((a, b) => String(a.transactionDate || a.occurredAt).localeCompare(String(b.transactionDate || b.occurredAt)))) evaluate(transaction);
 }
 
-async function save() { await mkdir(dataDir, { recursive: true }); await writeFile(dataFile, JSON.stringify(state, null, 2)); }
+function save() {
+  const contents = JSON.stringify(state, null, 2);
+  const write = pendingSave.then(async () => {
+    await mkdir(dataDir, { recursive: true });
+    const temporaryFile = `${dataFile}.pending`;
+    await writeFile(temporaryFile, contents);
+    await rename(temporaryFile, dataFile);
+  });
+  pendingSave = write.catch(() => {});
+  return write;
+}
 async function load() {
   if (existsSync(dataFile)) state = JSON.parse(await readFile(dataFile, "utf8")); else {
     state = baseState();
@@ -662,15 +540,23 @@ async function load() {
 
 function user(req) { return String(req.headers["x-demo-user"] || "analyst.one"); }
 function canEdit(actor) { return !["viewer", "rule.author"].includes(actor.toLowerCase()); }
-async function body(req) {
-  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > 1_000_000) throw new Error("Body too large"); }
+async function body(req, limit = 1_000_000) {
+  let raw = ""; for await (const chunk of req) { raw += chunk; if (raw.length > limit) throw new DetectionError("Body too large", 413); }
   return raw ? JSON.parse(raw) : {};
 }
-function audit(tx, actor, action, detail) { state.audits.push({ id: randomUUID(), transactionId: tx.id, actor, action, detail, createdAt: now() }); }
+function audit(tx, actor, action, detail, createdAt = now()) {
+  const entry = { id: randomUUID(), transactionId: tx.id, actor, action, detail, createdAt };
+  state.audits.push(entry);
+  return entry;
+}
 function txById(id) { return state.transactions.find(t => t.id === id); }
+function monitoringTransaction(tx) {
+  const { detection: analysis, ...transaction } = tx;
+  return analysis ? transaction : tx;
+}
 function detail(tx, actor) {
   const editable = canEdit(actor) && (!tx.lockOwner || new Date(tx.lockExpiresAt) < new Date() || tx.lockOwner === actor);
-  return { transaction: tx, ruleHits: tx.ruleHits, comments: state.comments.filter(c => c.transactionId === tx.id).sort((a,b) => a.createdAt.localeCompare(b.createdAt)), auditTrail: state.audits.filter(a => a.transactionId === tx.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), editable };
+  return { transaction: monitoringTransaction(tx), ruleHits: tx.ruleHits, comments: state.comments.filter(c => c.transactionId === tx.id).sort((a,b) => a.createdAt.localeCompare(b.createdAt)), auditTrail: state.audits.filter(a => a.transactionId === tx.id).sort((a,b) => b.createdAt.localeCompare(a.createdAt)), editable };
 }
 function claim(tx, actor) {
   const final = ["FRAUD", "NOT_FRAUD"].includes(tx.reviewStatus);
@@ -744,9 +630,143 @@ function personalProfile(accountNumber, from, to) {
   };
 }
 
+function liveScenario(channel, preferred) {
+  if (!preferred.length) return undefined;
+  const owner = choice(preferred);
+  const device = owner.devices?.[0];
+  const card = owner.cards?.[0];
+  const graphIdentity = { customerNumber: owner.accountNumber, customerName: owner.fullName, accountCreatedAt: owner.accountCreatedAt,
+    deviceId: device?.deviceId, ipAddress: device?.ipAddress };
+  if (channel === "WALLET") {
+    const others = state.personalCustomers.filter(customer => customer.accountNumber !== owner.accountNumber);
+    const receiver = others.length ? choice(others) : null;
+    return { senderAccountNumber: owner.accountNumber, senderIsCustomer: true, receiverAccountNumber: receiver?.accountNumber, receiverIsCustomer: Boolean(receiver),
+      senderIban: owner.wallets?.[0]?.fastIban, receiverIban: receiver?.wallets?.[0]?.fastIban, graphIdentity };
+  }
+  const merchantName = choice(merchantNames);
+  const merchantId = `MER-LIVE-${merchantNames.indexOf(merchantName) + 1}`;
+  return { merchantName, merchantId, merchantRef: merchantId, ccNo: card?.maskedCardNumber,
+    graphIdentity: { ...graphIdentity, cardId: card?.id, merchantId } };
+}
+
+function generateTransactions(count, channel, firstSuspicious = false) {
+  const batch = pendingIngestion.then(async () => {
+    const { configuration: config, modelVersion } = detection.active();
+    const advanced = config.mode !== "RULE_ONLY";
+    let profiles = [];
+    if (advanced) {
+      detection.history.sync();
+      profiles = [...state.personalCustomers].sort((a, b) => (detection.history.customerRows.get(b.accountNumber)?.length || 0) - (detection.history.customerRows.get(a.accountNumber)?.length || 0)).slice(0, 6);
+    }
+    const ids = [];
+    for (let index = 0; index < count; index++) {
+      const selectedChannel = channel || choice(["WALLET", "POS", "PHYSICAL_POS"]);
+      const tx = makeTransaction(selectedChannel, firstSuspicious && index === 0, advanced ? liveScenario(selectedChannel, profiles) : undefined, advanced);
+      tx.detection = await detection.evaluate(tx, { config, modelVersion });
+      const shadow = await detection.learning.shadow(tx, tx.detection);
+      if (shadow) tx.detection.shadow = shadow;
+      if (advanced) {
+        const { fusion } = tx.detection;
+        tx.riskScore = fusion.score;
+        tx.reviewStatus = fusion.reviewStatus;
+        tx.paymentBlocked = fusion.paymentBlocked;
+        if (tx.paymentBlocked) {
+          tx.observedOutcome = "NOT_ATTEMPTED";
+          if (tx.transactionType === "WALLET_TRANSFER") tx.graphTransferRecorded = false;
+        }
+        audit(tx, "System", "DETECTION_EVALUATED", `${config.mode} · ${fusion.decision} · ${fusion.score}/100 · ${config.version}`);
+      }
+      state.transactions.push(tx);
+      ids.push(tx.id);
+    }
+    await save();
+    return { generated: count, ids };
+  });
+  pendingIngestion = batch.catch(() => {});
+  return batch;
+}
+
+async function detectionApi(req, res, url, actor) {
+  const { method } = req;
+  const route = url.pathname.slice("/api/detection".length);
+  const replay = /^\/transactions\/([^/]+)\/replay$/.exec(route);
+  if (replay && method === "POST") {
+    const transaction = txById(replay[1]);
+    if (!transaction) throw new DetectionError("Transaction not found.", 404);
+    const input = await body(req);
+    return json(res, 200, await detection.evaluate(transaction, { mode: input.mode, modelVersion: input.modelVersion, asOf: input.asOf == null ? undefined : Date.parse(input.asOf), retrospective: true, explain: true }));
+  }
+  if (method !== "GET" && !canEdit(actor)) throw new DetectionError("An analyst identity is required to manage detection.", 403);
+  if ((route === "" || route === "/") && method === "GET") return json(res, 200, await detection.snapshot());
+  if (route === "/configuration" && method === "PUT") return json(res, 200, await detection.updateSettings(await body(req), actor));
+  if (route === "/datasets" && method === "POST") return json(res, 201, await detection.createDataset(await body(req)));
+  if (route === "/datasets/historical" && method === "POST") {
+    const payload = await body(req, 90_000_000);
+    return json(res, 201, await detection.createDataset({ source: "HISTORICAL_VERIFIED", rows: payload.rows ?? payload }));
+  }
+  if (route === "/learning" && method === "GET") { await detection.catalogReady; return json(res, 200, detection.learning.status()); }
+  if (route === "/learning" && method === "PUT") {
+    try { return json(res, 200, await detection.learning.saveConfig(await body(req))); }
+    catch (error) { throw new DetectionError(error.message, error.status || 400); }
+  }
+  if (route === "/learning/queue" && method === "GET") return json(res, 200, detection.learning.queue());
+  if (route === "/learning/threshold" && method === "POST") {
+    const { modelVersion, mode, objective, includeBlock } = await body(req);
+    const report = await detection.model(modelVersion);
+    if (mode === "RULE_ONLY") throw new DetectionError("Rule-Based Only retains its existing decision thresholds.");
+    const entry = Object.hasOwn(report.recommendations || {}, mode) ? report.recommendations[mode] : null;
+    const recommendation = entry && Object.hasOwn(entry, objective) && objective !== "BLOCK" ? entry[objective] : null;
+    if (!Number.isFinite(recommendation?.threshold)) throw new DetectionError("Choose a feasible review threshold recommendation.");
+    const block = includeBlock && entry.BLOCK.threshold > recommendation.threshold ? entry.BLOCK.threshold : null;
+    const thresholds = { ...detection.active().configuration.thresholds, [mode]: { review: recommendation.threshold, block, objective, modelVersion } };
+    return json(res, 200, await detection.updateSettings({ thresholds }, actor));
+  }
+  if (route === "/training" && method === "POST") return json(res, 202, await detection.startTraining(await body(req)));
+  if (route === "/model" && method === "PUT") return json(res, 200, await detection.activate((await body(req)).modelVersion, actor));
+  if (route === "/model/rollback" && method === "POST") return json(res, 200, await detection.activate(null, actor, true));
+  const job = /^\/training\/([^/]+)$/.exec(route);
+  if (job && method === "GET") return json(res, 200, detection.job(job[1]));
+  const version = /^\/models\/([^/]+)(\/comparison)?$/.exec(route);
+  if (version && method === "GET") {
+    const report = await detection.model(version[1]);
+    if (version[2] && url.searchParams.get("format") === "csv") {
+      const content = comparisonCsv(report, url.searchParams.get("kind") === "adaptive");
+      res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${version[1]}-comparison.csv"` });
+      return res.end(content);
+    }
+    if (version[2]) return json(res, 200, { experiment: report.experiment, comparison: report.comparison, adaptiveComparison: report.adaptiveComparison, championComparison: report.championComparison, recommendations: report.recommendations });
+    return json(res, 200, report);
+  }
+  const transaction = /^\/transactions\/([^/]+)$/.exec(route);
+  if (transaction && method === "GET") {
+    const tx = txById(transaction[1]);
+    if (!tx) throw new DetectionError("Transaction not found.", 404);
+    return json(res, 200, url.searchParams.get("explain") === "true" ? await detection.explainRecorded(tx) : detection.recorded(tx));
+  }
+  throw new DetectionError("Detection endpoint not found.", 404);
+}
+
 async function api(req, res, url) {
   const method = req.method, path = url.pathname, actor = user(req);
   if (path === "/api/health" && method === "GET") return json(res, 200, { status: "UP", service: "kostak-local-preview", time: now() });
+  if (path === "/api/detection" || path.startsWith("/api/detection/")) {
+    try { return await detectionApi(req, res, url, actor); }
+    catch (error) { if (error instanceof DetectionError) return json(res, error.status, { message: error.message }); throw error; }
+  }
+  if (path === "/api/graph/demo" && method === "POST") {
+    if (!canEdit(actor)) return json(res, 403, { message: "An analyst identity is required to load the synthetic example." });
+    const imported = loadGraphDemo(state, { makeTransaction, audit });
+    if (imported.generated) await save();
+    return json(res, 200, imported);
+  }
+  if (path.startsWith("/api/graph/") && method === "GET") {
+    try {
+      return json(res, 200, networkExplorer.read(path.slice("/api/graph/".length), url.searchParams));
+    } catch (error) {
+      if (error instanceof GraphRequestError) return json(res, error.status, { message: error.message });
+      throw error;
+    }
+  }
   const personalMatch = path.match(/^\/api\/personal\/([^/]+)$/i);
   if (personalMatch && method === "GET") {
     const accountNumber = decodeURIComponent(personalMatch[1]);
@@ -795,15 +815,15 @@ async function api(req, res, url) {
       (!search || [t.id,t.customerRef,t.cardRef,t.merchantRef,t.senderAccountNumber,t.receiverAccountNumber,t.senderIban,t.receiverIban,t.senderAccountHolderName,t.receiverAccountHolderName,t.senderAccountEmail,t.receiverAccountEmail,t.description,t.ccHolderName,t.ccNo,t.merchantName,t.billEmail,t.billPhone,t.merchantId,t.bin,t.cardToken,t.merchantWebsite,t.merchantIp,t.invoiceId,t.invoiceDescription,t.terminalUid,t.terminalSerialNo,t.imei,t.terminalIpAddress].some(v => String(v || "").toLowerCase().includes(search))) &&
       columnFilters.every(filter => matchesColumnFilter(t, filter))
     ).sort((a,b) => b.occurredAt.localeCompare(a.occurredAt));
-    return json(res, 200, { content: items.slice(page*size, page*size+size), totalElements: items.length, totalPages: Math.ceil(items.length/size), number: page, size, first: page===0, last: page>=Math.ceil(items.length/size)-1 });
+    return json(res, 200, { content: items.slice(page*size, page*size+size).map(monitoringTransaction), totalElements: items.length, totalPages: Math.ceil(items.length/size), number: page, size, first: page===0, last: page>=Math.ceil(items.length/size)-1 });
   }
   const txMatch = path.match(/^\/api\/transactions\/([^/]+)$/);
   if (txMatch && method === "GET") { const tx = txById(txMatch[1]); if (!tx) return json(res,404,{message:"İşlem bulunamadı"}); claim(tx,actor); await save(); return json(res,200,detail(tx,actor)); }
   const commentMatch = path.match(/^\/api\/transactions\/([^/]+)\/comments$/);
   if (commentMatch && method === "POST") { const tx=txById(commentMatch[1]); if(!tx)return json(res,404,{message:"İşlem bulunamadı"}); const denied=assertEditable(tx,actor); if(denied)return json(res,409,{message:denied}); const input=await body(req); if(!String(input.content||"").trim())return json(res,400,{message:"Yorum boş olamaz"}); state.comments.push({id:randomUUID(),transactionId:tx.id,author:actor,content:String(input.content).trim(),createdAt:now()}); audit(tx,actor,"COMMENT_ADDED",String(input.content).trim()); await save(); return json(res,200,detail(tx,actor)); }
   const decisionMatch = path.match(/^\/api\/transactions\/([^/]+)\/decision$/);
-  if (decisionMatch && method === "POST") { const tx=txById(decisionMatch[1]); if(!tx)return json(res,404,{message:"İşlem bulunamadı"}); const denied=assertEditable(tx,actor); if(denied)return json(res,409,{message:denied}); const input=await body(req); if(!["FRAUD","NOT_FRAUD","ON_HOLD"].includes(input.status))return json(res,400,{message:"Geçersiz karar"}); tx.reviewStatus=input.status;tx.decisionBy=actor;if(input.status!=="ON_HOLD"){tx.lockOwner=null;tx.lockExpiresAt=null}audit(tx,actor,"DECISION",input.status);await save();return json(res,200,detail(tx,actor)); }
-  if (path === "/api/transactions/bulk-decision" && method === "POST") { const input=await body(req); if(!canEdit(actor))return json(res,403,{message:"Bu kullanıcı salt okunur"});let updated=0;for(const id of input.ids||[]){const tx=txById(id);if(!tx)continue;const locked=tx.lockOwner&&new Date(tx.lockExpiresAt)>new Date()&&tx.lockOwner!==actor;if(locked)continue;tx.reviewStatus=input.status;tx.decisionBy=actor;tx.assignedAnalyst=actor;tx.lockOwner=null;tx.lockExpiresAt=null;audit(tx,actor,"BULK_DECISION",input.status);updated++}await save();return json(res,200,{updated}); }
+  if (decisionMatch && method === "POST") { const tx=txById(decisionMatch[1]); if(!tx)return json(res,404,{message:"İşlem bulunamadı"}); const denied=assertEditable(tx,actor); if(denied)return json(res,409,{message:denied}); const input=await body(req); if(!["FRAUD","NOT_FRAUD","ON_HOLD"].includes(input.status))return json(res,400,{message:"Geçersiz karar"}); tx.reviewStatus=input.status;tx.decisionBy=actor;if(input.status!=="ON_HOLD"){tx.lockOwner=null;tx.lockExpiresAt=null}detection.learning.record(tx,audit(tx,actor,"DECISION",input.status),input.labelConfidence);await save();return json(res,200,detail(tx,actor)); }
+  if (path === "/api/transactions/bulk-decision" && method === "POST") { const input=await body(req); if(!canEdit(actor))return json(res,403,{message:"Bu kullanıcı salt okunur"});let updated=0;for(const id of input.ids||[]){const tx=txById(id);if(!tx)continue;const locked=tx.lockOwner&&new Date(tx.lockExpiresAt)>new Date()&&tx.lockOwner!==actor;if(locked)continue;tx.reviewStatus=input.status;tx.decisionBy=actor;tx.assignedAnalyst=actor;tx.lockOwner=null;tx.lockExpiresAt=null;detection.learning.record(tx,audit(tx,actor,"BULK_DECISION",input.status),input.labelConfidence);updated++}await save();return json(res,200,{updated}); }
   if (path === "/api/rules" && method === "GET") return json(res,200,[...state.rules].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)));
   if (path === "/api/rules" && method === "POST") {
     const input = await body(req), scoreContribution = Number(input.scoreContribution);
@@ -824,15 +844,30 @@ async function api(req, res, url) {
     found.active=!found.active;found.version++;found.updatedAt=now();reEvaluateAllTransactions();await save();return json(res,200,found);
   }
   if(path==="/api/generator/status"&&method==="GET")return json(res,200,state.generator);
-  if(path==="/api/generator/generate"&&method==="POST"){const count=Math.min(250,Math.max(1,Number(url.searchParams.get("count")||12))),channel=url.searchParams.get("channel");for(let i=0;i<count;i++)state.transactions.push(makeTransaction(channel||undefined,i===0));await save();return json(res,200,{generated:count})}
+  if (path === "/api/generator/generate" && method === "POST") {
+    const count = Math.min(250, Math.max(1, Number(url.searchParams.get("count") || 12)));
+    const channel = url.searchParams.get("channel");
+    if (!Number.isInteger(count) || channel && !["WALLET", "POS", "PHYSICAL_POS"].includes(channel)) return json(res, 400, { message: "Invalid generation count or channel." });
+    return json(res, 200, await generateTransactions(count, channel, true));
+  }
   if(path==="/api/generator/start"&&method==="POST"){state.generator.running=true;state.generator.rate=Math.min(20,Math.max(1,Number(url.searchParams.get("rate")||2)));startStream();await save();return json(res,200,state.generator)}
   if(path==="/api/generator/stop"&&method==="POST"){state.generator.running=false;if(stream){clearInterval(stream);stream=null}await save();return json(res,200,state.generator)}
   return json(res,404,{message:"Endpoint bulunamadı"});
 }
 
-function startStream(){if(stream)clearInterval(stream);stream=setInterval(async()=>{for(let i=0;i<state.generator.rate;i++)state.transactions.push(makeTransaction());await save()},1500)}
-async function staticFile(res,path){const relative=path==="/"||/^\/Personal\/[^/]+$/i.test(path)?"index.html":path.slice(1);const target=join(publicDir,relative);if(!target.startsWith(publicDir)||!existsSync(target))return false;const data=await readFile(target);const types={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml"};res.writeHead(200,{"Content-Type":types[extname(target)]||"application/octet-stream"});res.end(data);return true}
+function startStream() {
+  if (stream) clearInterval(stream);
+  stream = setInterval(async () => {
+    if (streamInFlight) return;
+    streamInFlight = true;
+    try { await generateTransactions(state.generator.rate); }
+    catch (error) { console.error("Synthetic ingestion failed", error); }
+    finally { streamInFlight = false; }
+  }, 1500);
+}
+async function staticFile(res,path){const relative=path==="/"||/^\/(?:Network|Detection)$/i.test(path)||/^\/Personal\/[^/]+$/i.test(path)?"index.html":path.slice(1);const target=join(publicDir,relative);if(!target.startsWith(publicDir)||!existsSync(target))return false;const data=await readFile(target);const types={".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".svg":"image/svg+xml"};res.writeHead(200,{"Content-Type":types[extname(target)]||"application/octet-stream"});res.end(data);return true}
 
 await load();
+detection = new DetectionService({ state, root: join(dataDir, "detection"), explorer: networkExplorer, graphSettings, save });
 const server=http.createServer(async(req,res)=>{try{const url=new URL(req.url,`http://${req.headers.host}`);if(url.pathname.startsWith("/api/"))return await api(req,res,url);if(!await staticFile(res,url.pathname))json(res,404,{message:"Dosya bulunamadı"})}catch(error){console.error(error);json(res,500,{message:error.message||"Internal error"})}});
 server.listen(port,"127.0.0.1",()=>console.log(`Kostak Fraud Tool: http://localhost:${port}`));

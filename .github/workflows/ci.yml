@@ -30,4 +30,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r preview/detection/ml/requirements.txt
       - run: npm test
+        env:
+          KOSTAK_REQUIRE_ML: '1'
